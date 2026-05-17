@@ -1,0 +1,26 @@
+AI Engineer Intern - Algorithm & Agent
+
+We are looking for an AI Engineer Intern to support the development of AI agent prototypes and LLM-based applications.
+
+Responsibilities:
+- Build and evaluate AI agent workflows.
+- Develop RAG pipelines using vector databases.
+- Integrate LLM APIs into Python applications.
+- Process and analyze text data from documents.
+- Collaborate with engineers to improve prompt quality and output reliability.
+
+Required Skills:
+- Python
+- Machine Learning fundamentals
+- SQL
+- Git
+- Prompt Engineering
+- Basic understanding of APIs
+
+Preferred Skills:
+- LangChain or LangGraph
+- RAG
+- Vector Database such as ChromaDB or FAISS
+- Streamlit
+- PDF parsing
+- SQLite
