@@ -14,7 +14,8 @@ KNOWLEDGE_BASE_DIR = DATA_DIR / "knowledge_base"
 DATABASE_DIR = BASE_DIR / "database"
 CHROMA_DIR = BASE_DIR / "chroma_db"
 
-# LLM config, used from Day 2 onward
+# LLM config
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")

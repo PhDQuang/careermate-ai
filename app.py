@@ -1,6 +1,9 @@
+import json
 import streamlit as st
 
 from src.pdf_parser import extract_text_from_pdf
+from src.resume_parser import parse_resume_to_json
+from src.jd_parser import parse_jd_to_json
 
 
 st.set_page_config(
@@ -15,15 +18,50 @@ def initialize_session_state():
     Initialize Streamlit session state variables.
     Session state helps keep values after Streamlit reruns the app.
     """
-    if "resume_text" not in st.session_state:
-        st.session_state.resume_text = ""
+    default_values = {
+        "resume_text": "",
+        "jd_text": "",
+        "resume_json": None,
+        "jd_json": None
+    }
 
-    if "jd_text" not in st.session_state:
-        st.session_state.jd_text = ""
+    for key, value in default_values.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+
+def render_sidebar():
+    st.sidebar.title("CareerMate AI")
+    st.sidebar.markdown("AI Agent for Resume-JD Matching")
+
+    st.sidebar.divider()
+
+    st.sidebar.markdown("### Progress")
+    st.sidebar.checkbox(
+        "Day 1: PDF upload UI",
+        value=True,
+        disabled=True
+    )
+    st.sidebar.checkbox(
+        "Day 2: LLM JSON parsing",
+        value=st.session_state.resume_json is not None and st.session_state.jd_json is not None,
+        disabled=True
+    )
+    st.sidebar.checkbox(
+        "Day 3: Skill matching",
+        value=False,
+        disabled=True
+    )
+    st.sidebar.checkbox(
+        "Day 4: RAG pipeline",
+        value=False,
+        disabled=True
+    )
 
 
 def main():
     initialize_session_state()
+    render_sidebar()
 
     st.title("CareerMate AI")
     st.subheader("AI Agent for Resume-JD Matching and Career Guidance")
@@ -31,7 +69,7 @@ def main():
     st.markdown(
         """
         Upload your resume PDF and paste a job description.  
-        Day 1 version only extracts raw text and displays your input.
+        Day 2 version extracts CV/JD text and parses them into structured JSON using an LLM.
         """
     )
 
@@ -77,11 +115,49 @@ def main():
 
         if jd_text.strip():
             st.session_state.jd_text = jd_text
-            st.success("Job description received.")
 
     st.divider()
 
-    st.header("3. Preview Extracted Inputs")
+    st.header("3. Analyze with AI")
+
+    cv_ready = bool(st.session_state.resume_text.strip())
+    jd_ready = bool(st.session_state.jd_text.strip())
+
+    status_col_1, status_col_2, status_col_3 = st.columns(3)
+
+    with status_col_1:
+        st.metric("CV Text Ready", "Yes" if cv_ready else "No")
+
+    with status_col_2:
+        st.metric("JD Text Ready", "Yes" if jd_ready else "No")
+
+    with status_col_3:
+        st.metric("Ready to Analyze", "Yes" if cv_ready and jd_ready else "No")
+
+    analyze_button = st.button(
+        "Analyze with AI",
+        disabled=not (cv_ready and jd_ready),
+        type="primary"
+    )
+
+    if analyze_button:
+        try:
+            with st.spinner("Parsing resume with LLM..."):
+                resume_json = parse_resume_to_json(st.session_state.resume_text)
+                st.session_state.resume_json = resume_json
+
+            with st.spinner("Parsing job description with LLM..."):
+                jd_json = parse_jd_to_json(st.session_state.jd_text)
+                st.session_state.jd_json = jd_json
+
+            st.success("AI parsing completed successfully.")
+
+        except Exception as e:
+            st.error(f"Analysis failed: {e}")
+
+    st.divider()
+
+    st.header("4. Preview Raw Inputs")
 
     preview_left, preview_right = st.columns(2)
 
@@ -92,7 +168,7 @@ def main():
             st.text_area(
                 label="Extracted CV text",
                 value=st.session_state.resume_text,
-                height=400
+                height=300
             )
         else:
             st.info("Upload a CV PDF and click Extract CV Text.")
@@ -104,38 +180,51 @@ def main():
             st.text_area(
                 label="Job description text",
                 value=st.session_state.jd_text,
-                height=400
+                height=300
             )
         else:
             st.info("Paste a job description to preview it here.")
 
     st.divider()
 
-    st.header("4. Day 1 Status")
+    st.header("5. Parsed JSON Outputs")
 
-    cv_ready = bool(st.session_state.resume_text.strip())
-    jd_ready = bool(st.session_state.jd_text.strip())
+    json_left, json_right = st.columns(2)
 
-    status_col_1, status_col_2, status_col_3 = st.columns(3)
+    with json_left:
+        st.subheader("Resume JSON")
 
-    with status_col_1:
-        st.metric("CV Parsed", "Yes" if cv_ready else "No")
+        if st.session_state.resume_json:
+            st.json(st.session_state.resume_json)
+        else:
+            st.info("Click Analyze with AI to parse resume JSON.")
 
-    with status_col_2:
-        st.metric("JD Provided", "Yes" if jd_ready else "No")
+    with json_right:
+        st.subheader("JD JSON")
 
-    with status_col_3:
-        ready_for_day_2 = cv_ready and jd_ready
-        st.metric("Ready for Day 2", "Yes" if ready_for_day_2 else "No")
+        if st.session_state.jd_json:
+            st.json(st.session_state.jd_json)
+        else:
+            st.info("Click Analyze with AI to parse JD JSON.")
 
-    if ready_for_day_2:
-        st.success(
-            "You are ready for Day 2: LLM parsing CV and JD into structured JSON."
+    st.divider()
+
+    st.header("6. Download Parsed Results")
+
+    if st.session_state.resume_json and st.session_state.jd_json:
+        combined_result = {
+            "resume_json": st.session_state.resume_json,
+            "jd_json": st.session_state.jd_json
+        }
+
+        st.download_button(
+            label="Download parsed_result.json",
+            data=json.dumps(combined_result, indent=2, ensure_ascii=False),
+            file_name="parsed_result.json",
+            mime="application/json"
         )
     else:
-        st.warning(
-            "Complete both CV upload and JD input before moving to Day 2."
-        )
+        st.info("Parsed JSON will be downloadable after AI analysis.")
 
 
 if __name__ == "__main__":
