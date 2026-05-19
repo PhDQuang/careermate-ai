@@ -2,3 +2,8 @@ streamlit
 pymupdf
 python-dotenv
 google-genai
+langchain
+langchain-community
+langchain-google-genai
+langchain-chroma
+chromadb

@@ -6,6 +6,7 @@ from src.resume_parser import parse_resume_to_json
 from src.jd_parser import parse_jd_to_json
 from src.skill_matcher import match_skills
 from src.scoring import calculate_match_score, get_score_label
+from src.rag import build_vector_store, retrieve_context, format_retrieved_context
 
 
 st.set_page_config(
@@ -26,7 +27,9 @@ def initialize_session_state():
         "resume_json": None,
         "jd_json": None,
         "match_result": None,
-        "score_result": None
+        "score_result": None,
+        "rag_context": "",
+        "rag_query": ""
     }
 
     for key, value in default_values.items():
@@ -68,7 +71,7 @@ def render_sidebar():
     )
     st.sidebar.checkbox(
         "Day 4: RAG pipeline",
-        value=False,
+        value=bool(st.session_state.rag_context),
         disabled=True
     )
 
@@ -121,7 +124,7 @@ def main():
     st.markdown(
         """
         Upload your resume PDF and paste a job description.  
-        Day 3 version parses CV/JD into JSON, matches skills, and calculates a match score.
+        Day 4 version adds a RAG pipeline using markdown knowledge base, Gemini embeddings, and ChromaDB.
         """
     )
 
@@ -274,7 +277,70 @@ def main():
 
     st.divider()
 
-    st.header("5. Parsed JSON Outputs")
+    st.header("5. RAG Knowledge Base")
+
+    st.markdown(
+        """
+        This section tests the local RAG pipeline.  
+        It retrieves relevant guidance from markdown files stored in `data/knowledge_base/`.
+        """
+    )
+
+    rag_col_1, rag_col_2 = st.columns([1, 2])
+
+    with rag_col_1:
+        if st.button("Build / Rebuild Knowledge Base"):
+            try:
+                with st.spinner("Building ChromaDB vector store..."):
+                    build_vector_store(force_rebuild=True)
+
+                st.success("Knowledge base indexed successfully.")
+
+            except Exception as e:
+                st.error(f"Failed to build knowledge base: {e}")
+
+    with rag_col_2:
+        rag_query = st.text_input(
+            label="Ask a career guidance question",
+            value=st.session_state.rag_query,
+            placeholder="Example: How should I improve my resume for an AI Engineer Intern role?"
+        )
+
+        if rag_query.strip():
+            st.session_state.rag_query = rag_query
+
+        if st.button("Retrieve RAG Context"):
+            try:
+                if not st.session_state.rag_query.strip():
+                    st.warning("Please enter a query first.")
+                else:
+                    with st.spinner("Retrieving relevant context..."):
+                        retrieved_docs = retrieve_context(
+                            query=st.session_state.rag_query,
+                            k=4
+                        )
+
+                        formatted_context = format_retrieved_context(retrieved_docs)
+                        st.session_state.rag_context = formatted_context
+
+                    st.success("Context retrieved successfully.")
+
+            except Exception as e:
+                st.error(f"RAG retrieval failed: {e}")
+
+    if st.session_state.rag_context:
+        st.subheader("Retrieved Context")
+        st.text_area(
+            label="RAG context",
+            value=st.session_state.rag_context,
+            height=350
+        )
+    else:
+        st.info("Build the knowledge base and retrieve context to test RAG.")
+
+    st.divider()
+
+    st.header("6. Parsed JSON Outputs")
 
     json_left, json_right = st.columns(2)
 
@@ -296,7 +362,7 @@ def main():
 
     st.divider()
 
-    st.header("6. Raw Inputs")
+    st.header("7. Raw Inputs")
 
     preview_left, preview_right = st.columns(2)
 
@@ -326,7 +392,7 @@ def main():
 
     st.divider()
 
-    st.header("7. Download Results")
+    st.header("8. Download Results")
 
     if (
         st.session_state.resume_json
@@ -338,7 +404,8 @@ def main():
             "resume_json": st.session_state.resume_json,
             "jd_json": st.session_state.jd_json,
             "match_result": st.session_state.match_result,
-            "score_result": st.session_state.score_result
+            "score_result": st.session_state.score_result,
+            "rag_context": st.session_state.rag_context
         }
 
         st.download_button(
