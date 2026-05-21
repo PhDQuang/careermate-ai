@@ -338,3 +338,61 @@ RAG Context:
 
 Return only the cover letter text.
 """
+def build_chatbot_prompt(
+    user_question: str,
+    resume_json: Dict[str, Any],
+    jd_json: Dict[str, Any],
+    match_result: Dict[str, Any],
+    score_result: Dict[str, Any],
+    rag_context: str
+) -> str:
+    """
+    Build prompt for chatbot Q&A based on resume, JD, match result, and RAG context.
+    """
+    return f"""
+You are CareerMate AI, a technical career assistant for AI Engineer Intern applicants.
+
+Your task is to answer the user's question based on:
+1. The candidate's Resume JSON
+2. The target Job Description JSON
+3. Skill matching result
+4. Match score
+5. Retrieved RAG context from a career knowledge base
+
+Rules:
+- Answer in the same language as the user's question.
+- Be specific and practical.
+- Do not invent candidate experience.
+- If the answer is not available from the provided information, say so clearly.
+- If the user asks for advice, prioritize missing skills and practical next steps.
+- If the user asks about resume improvement, suggest concrete bullet point improvements.
+- If the user asks about interview preparation, suggest topics based on the JD and missing skills.
+- Keep the answer concise but useful.
+
+User question:
+\"\"\"
+{user_question}
+\"\"\"
+
+Resume JSON:
+```json
+{json.dumps(resume_json, indent=2, ensure_ascii=False)}
+```
+Job Description JSON:
+```json
+{json.dumps(jd_json, indent=2, ensure_ascii=False)}
+```
+Skill Matching Result:
+```json
+{json.dumps(match_result, indent=2, ensure_ascii=False)}
+```
+Score Result:
+```json
+{json.dumps(score_result, indent=2, ensure_ascii=False)}
+```
+Retrieved RAG Context:
+\"\"\"
+{rag_context}
+\"\"\"
+Now answer the user's question.
+"""

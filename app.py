@@ -12,14 +12,20 @@ from src.recommendation import (
     generate_learning_roadmap
 )
 from src.cover_letter import generate_cover_letter
-
+from src.db import (
+    init_db,
+    save_analysis,
+    get_analysis_history,
+    get_analysis_by_id,
+    delete_analysis
+)
+from src.chatbot import answer_chatbot_question
 
 st.set_page_config(
     page_title="CareerMate AI",
     page_icon="🧭",
     layout="wide"
 )
-
 
 def initialize_session_state():
     default_values = {
@@ -33,13 +39,14 @@ def initialize_session_state():
         "rag_query": "",
         "recommendations": "",
         "learning_roadmap": "",
-        "cover_letter": ""
+        "cover_letter": "",
+        "chat_messages": [],
+        "selected_history_id": None
     }
 
     for key, value in default_values.items():
         if key not in st.session_state:
             st.session_state[key] = value
-
 
 def render_sidebar():
     st.sidebar.title("CareerMate AI")
@@ -70,7 +77,6 @@ def render_sidebar():
     st.sidebar.checkbox("Day 4: RAG pipeline", value=bool(st.session_state.rag_context), disabled=True)
     st.sidebar.checkbox("Day 5: Recommendations and cover letter", value=day_5_done, disabled=True)
 
-
 def render_score_card(score_result):
     final_score = score_result.get("final_score", 0)
     label = get_score_label(final_score)
@@ -91,7 +97,6 @@ def render_score_card(score_result):
     st.progress(min(final_score / 100, 1.0))
     st.info(f"Match Level: **{label}**")
 
-
 def render_skill_list(title, skills, empty_message):
     st.markdown(f"### {title}")
 
@@ -101,11 +106,11 @@ def render_skill_list(title, skills, empty_message):
     else:
         st.caption(empty_message)
 
-
 def main():
     initialize_session_state()
     render_sidebar()
-
+    init_db()
+    
     st.title("CareerMate AI")
     st.subheader("AI Agent for Resume-JD Matching and Career Guidance")
 
@@ -214,6 +219,21 @@ def main():
                 st.session_state.score_result = calculate_match_score(
                     st.session_state.match_result
                 )
+
+            score_label = get_score_label(st.session_state.score_result.get("final_score", 0))
+
+            saved_id = save_analysis(
+                resume_json=st.session_state.resume_json,
+                jd_json=st.session_state.jd_json,
+                match_result=st.session_state.match_result,
+                score_result=st.session_state.score_result,
+                recommendations=st.session_state.recommendations,
+                learning_roadmap=st.session_state.learning_roadmap,
+                cover_letter=st.session_state.cover_letter,
+                score_label=score_label
+            )
+
+            st.session_state.selected_history_id = saved_id
 
             st.success("Analysis completed successfully.")
 
@@ -438,9 +458,196 @@ def main():
             else:
                 st.info("Click Generate Cover Letter.")
 
+        st.divider()
+
+        if st.button("Save Current Analysis to History"):
+            try:
+                score_label = get_score_label(
+                    st.session_state.score_result.get("final_score", 0)
+                )
+
+                saved_id = save_analysis(
+                    resume_json=st.session_state.resume_json,
+                    jd_json=st.session_state.jd_json,
+                    match_result=st.session_state.match_result,
+                    score_result=st.session_state.score_result,
+                    recommendations=st.session_state.recommendations,
+                    learning_roadmap=st.session_state.learning_roadmap,
+                    cover_letter=st.session_state.cover_letter,
+                    score_label=score_label
+                )
+
+                st.session_state.selected_history_id = saved_id
+                st.success(f"Saved analysis to history. ID: {saved_id}")
+
+            except Exception as e:
+                st.error(f"Failed to save analysis: {e}")
+
     st.divider()
 
-    st.header("7. Parsed JSON Outputs")
+    st.header("7. Chatbot Q&A")
+
+    chatbot_ready = (
+        st.session_state.resume_json is not None
+        and st.session_state.jd_json is not None
+        and st.session_state.match_result is not None
+        and st.session_state.score_result is not None
+    )
+
+    if not chatbot_ready:
+        st.info("Run Analyze with AI first to enable chatbot.")
+    else:
+        st.markdown(
+            """
+            Ask questions about your resume, the job description, missing skills, learning plan, or interview preparation.
+            The chatbot retrieves relevant context from the RAG knowledge base for each question.
+            """
+        )
+
+        for message in st.session_state.chat_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        user_question = st.chat_input(
+            "Ask CareerMate AI a question..."
+        )
+
+        if user_question:
+            st.session_state.chat_messages.append(
+                {
+                    "role": "user",
+                    "content": user_question
+                }
+            )
+
+            with st.chat_message("user"):
+                st.markdown(user_question)
+
+            try:
+                with st.chat_message("assistant"):
+                    with st.spinner("Thinking..."):
+                        answer = answer_chatbot_question(
+                            user_question=user_question,
+                            resume_json=st.session_state.resume_json,
+                            jd_json=st.session_state.jd_json,
+                            match_result=st.session_state.match_result,
+                            score_result=st.session_state.score_result
+                        )
+
+                        st.markdown(answer)
+
+                st.session_state.chat_messages.append(
+                    {
+                        "role": "assistant",
+                        "content": answer
+                    }
+                )
+
+            except Exception as e:
+                error_message = f"Chatbot failed: {e}"
+                st.error(error_message)
+
+                st.session_state.chat_messages.append(
+                    {
+                        "role": "assistant",
+                        "content": error_message
+                    }
+                )
+
+        if st.button("Clear Chat"):
+            st.session_state.chat_messages = []
+            st.rerun()
+
+    st.divider()
+
+    st.header("8. Analysis History")
+
+    history = get_analysis_history(limit=20)
+
+    if not history:
+        st.info("No analysis history yet.")
+    else:
+        history_options = {
+            f"ID {row['id']} | {row['created_at']} | {row.get('candidate_name') or 'Unknown'} | {row.get('job_title') or 'Unknown Role'} | Score: {row.get('final_score', 0)}%": row["id"]
+            for row in history
+        }
+
+        selected_label = st.selectbox(
+            "Select an analysis record",
+            options=list(history_options.keys())
+        )
+
+        selected_id = history_options[selected_label]
+        st.session_state.selected_history_id = selected_id
+
+        selected_record = get_analysis_by_id(selected_id)
+
+        if selected_record:
+            col_h1, col_h2, col_h3 = st.columns(3)
+
+            with col_h1:
+                st.metric("Candidate", selected_record.get("candidate_name") or "Unknown")
+
+            with col_h2:
+                st.metric("Job Title", selected_record.get("job_title") or "Unknown")
+
+            with col_h3:
+                st.metric("Score", f"{selected_record.get('final_score', 0)}%")
+
+            with st.expander("View Full Saved Analysis"):
+                st.subheader("Resume JSON")
+                st.json(selected_record.get("resume_json", {}))
+
+                st.subheader("JD JSON")
+                st.json(selected_record.get("jd_json", {}))
+
+                st.subheader("Match Result")
+                st.json(selected_record.get("match_result", {}))
+
+                st.subheader("Score Result")
+                st.json(selected_record.get("score_result", {}))
+
+                if selected_record.get("recommendations"):
+                    st.subheader("Recommendations")
+                    st.markdown(selected_record.get("recommendations"))
+
+                if selected_record.get("learning_roadmap"):
+                    st.subheader("Learning Roadmap")
+                    st.markdown(selected_record.get("learning_roadmap"))
+
+                if selected_record.get("cover_letter"):
+                    st.subheader("Cover Letter")
+                    st.text_area(
+                        label="Saved cover letter",
+                        value=selected_record.get("cover_letter"),
+                        height=300
+                    )
+
+            col_load, col_delete = st.columns(2)
+
+            with col_load:
+                if st.button("Load This Analysis into Current Session"):
+                    st.session_state.resume_json = selected_record.get("resume_json", {})
+                    st.session_state.jd_json = selected_record.get("jd_json", {})
+                    st.session_state.match_result = selected_record.get("match_result", {})
+                    st.session_state.score_result = selected_record.get("score_result", {})
+                    st.session_state.recommendations = selected_record.get("recommendations", "")
+                    st.session_state.learning_roadmap = selected_record.get("learning_roadmap", "")
+                    st.session_state.cover_letter = selected_record.get("cover_letter", "")
+                    st.session_state.chat_messages = []
+
+                    st.success("Loaded selected analysis into current session.")
+                    st.rerun()
+
+            with col_delete:
+                if st.button("Delete This Analysis"):
+                    delete_analysis(selected_id)
+                    st.success(f"Deleted analysis ID {selected_id}.")
+                    st.rerun()
+
+    st.divider()
+
+    st.header("9. Parsed JSON Outputs")
 
     json_left, json_right = st.columns(2)
 
@@ -462,7 +669,7 @@ def main():
 
     st.divider()
 
-    st.header("8. Raw Inputs")
+    st.header("10. Raw Inputs")
 
     preview_left, preview_right = st.columns(2)
 
@@ -492,7 +699,7 @@ def main():
 
     st.divider()
 
-    st.header("9. Download Results")
+    st.header("11. Download Results")
 
     if (
         st.session_state.resume_json
@@ -519,7 +726,6 @@ def main():
         )
     else:
         st.info("Full analysis result will be downloadable after analysis.")
-
 
 if __name__ == "__main__":
     main()
